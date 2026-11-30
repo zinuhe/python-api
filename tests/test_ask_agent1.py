@@ -6,24 +6,24 @@ from pydantic_ai.messages import ModelMessage, ModelResponse, ToolCallPart, Tool
 from pydantic_ai.models.function import AgentInfo, FunctionModel
 from pydantic_ai.models.test import TestModel
 
-from app.agent import agent, multiply_numbers, sum_numbers
+from app.agents.pydanticai import agent, multiply_numbers, sum_numbers
 from app.main import app
 
 client = TestClient(app)
 
-# Garantía: si algún test intentara llamar a un modelo real, falla en vez de gastar tokens.
+# Safety net: if any test tried to call a real model, it fails instead of spending tokens.
 models.ALLOW_MODEL_REQUESTS = False
 
 
-# Las herramientas son funciones normales de Python, se pueden probar sin agente ni modelo.
+# The tools are plain Python functions, so they can be tested without an agent or a model.
 def test_tools_call_the_calculator():
     assert sum_numbers(2, 3) == 5
     assert multiply_numbers(6, 7) == 42
 
 
-# TestModel es un modelo falso de PydanticAI: no llama a ninguna API.
-# custom_output_args fija la respuesta final que "devuelve el modelo".
-# Con esto probamos el endpoint (ruta, validación y formato de salida) sin API key.
+# TestModel is a fake PydanticAI model: it does not call any API.
+# custom_output_args fixes the final answer that "the model returns".
+# With this we test the endpoint (route, validation and output format) without an API key.
 def test_ask_returns_typed_answer():
     fake = TestModel(
         custom_output_args={
@@ -36,7 +36,7 @@ def test_ask_returns_typed_answer():
     )
 
     with agent.override(model=fake):
-        response = client.get("/ask", params={"question": "cuanto es 6 por 7"})
+        response = client.get("/ask_agent1", params={"question": "what is 6 times 7"})
 
     assert response.status_code == 200
     assert response.json() == {
@@ -48,11 +48,11 @@ def test_ask_returns_typed_answer():
     }
 
 
-# FunctionModel permite escribir a mano el "guion" del modelo:
-#   turno 1: el modelo pide llamar a la herramienta multiply_numbers(6, 7)
-#   turno 2: ya con el resultado de la herramienta, entrega la respuesta final.
-# Si el resultado del endpoint es 42, es porque la herramienta se ejecutó de verdad
-# (llamó a Calculator.multiply) y el agente usó su resultado.
+# FunctionModel lets us write the model's "script" by hand:
+#   turn 1: the model asks to call the multiply_numbers(6, 7) tool
+#   turn 2: now with the tool's result, it delivers the final answer.
+# If the endpoint's result is 42, it is because the tool really ran
+# (it called Calculator.multiply) and the agent used its result.
 def test_ask_runs_the_tool_through_the_agent():
     def scripted_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         tool_return = next(
@@ -84,61 +84,61 @@ def test_ask_runs_the_tool_through_the_agent():
         )
 
     with agent.override(model=FunctionModel(scripted_model)):
-        response = client.get("/ask", params={"question": "cuanto es 6 por 7"})
+        response = client.get("/ask_agent1", params={"question": "what is 6 times 7"})
 
     assert response.status_code == 200
     assert response.json()["result"] == 42
 
 
-# "question" es obligatorio: FastAPI responde 422 antes de llegar al agente.
+# "question" is required: FastAPI responds 422 before reaching the agent.
 def test_ask_requires_question():
-    response = client.get("/ask")
+    response = client.get("/ask_agent1")
 
     assert response.status_code == 422
 
 
-# Si el agente decide que la pregunta no es soportada (por ejemplo una división), devuelve
-# UnsupportedOperation. El endpoint lo convierte en 422 con un mensaje claro (error del cliente).
+# If the agent decides the question is not supported (for example a division), it returns
+# UnsupportedOperation. The endpoint turns it into a 422 with a clear message (client error).
 def test_ask_unsupported_operation_returns_422():
     def scripted_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        # Elegimos la herramienta de salida UnsupportedOperation entre las disponibles.
+        # We pick the UnsupportedOperation output tool among the available ones.
         tool = next(t for t in info.output_tools if t.name.endswith("UnsupportedOperation"))
         return ModelResponse(parts=[ToolCallPart(tool.name, {"reason": "division is not available"})])
 
     with agent.override(model=FunctionModel(scripted_model)):
-        response = client.get("/ask", params={"question": "cuanto es 10 dividido entre 5"})
+        response = client.get("/ask_agent1", params={"question": "what is 10 divided by 5"})
 
     assert response.status_code == 422
-    # El mensaje es fijo y en inglés: la razón del modelo ("division is not available") no se expone.
+    # The message is fixed: the model's reason ("division is not available") is not exposed.
     assert response.json() == {
         "detail": "Operation not supported. Available operations: sum, multiply."
     }
 
 
-# Si el modelo no está disponible (Ollama apagado, error HTTP...), es un error del servidor:
-# 502 con un mensaje genérico, sin filtrar el detalle interno al cliente.
+# If the model is not available (Ollama off, HTTP error...), it is a server error:
+# 502 with a generic message, without leaking the internal detail to the client.
 def test_ask_returns_502_when_the_model_is_unavailable():
     def broken_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
         raise ModelConnectionError("test-model", "secret internal detail")
 
     with agent.override(model=FunctionModel(broken_model)):
-        response = client.get("/ask", params={"question": "cuanto es 6 por 7"})
+        response = client.get("/ask_agent1", params={"question": "what is 6 times 7"})
 
     assert response.status_code == 502
     assert response.json() == {"detail": "The AI model failed or is unavailable."}
     assert "secret" not in response.text
 
 
-# Si el modelo responde pero nunca logra una salida válida (suele pasar con preguntas que no son
-# suma ni multiplicación), se trata como operación no soportada: 422, no 502.
+# If the model responds but never manages a valid output (it usually happens with questions that
+# are neither a sum nor a multiplication), it is treated as an unsupported operation: 422, not 502.
 def test_ask_returns_422_when_the_model_gives_no_valid_output():
     def rambling_model(messages: list[ModelMessage], info: AgentInfo) -> ModelResponse:
-        # Siempre llama a la herramienta de salida con argumentos inválidos.
+        # It always calls the output tool with invalid arguments.
         tool = next(t for t in info.output_tools if t.name.endswith("MathAnswer"))
         return ModelResponse(parts=[ToolCallPart(tool.name, {"operation": "power"})])
 
     with agent.override(model=FunctionModel(rambling_model)):
-        response = client.get("/ask", params={"question": "cuanto es 2 elevado a 3"})
+        response = client.get("/ask_agent1", params={"question": "what is 2 to the power of 3"})
 
     assert response.status_code == 422
     assert response.json() == {

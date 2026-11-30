@@ -5,13 +5,13 @@ import httpx
 from fastapi.testclient import TestClient
 
 import app.main as main
-from app.agent import ollama_problem
+from app.agents.pydanticai import ollama_problem
 
 BASE_URL = "http://ollama.test/v1"
 
 
 def check(model: str, handler) -> str | None:
-    # MockTransport simula Ollama: no hace ninguna petición de red real.
+    # MockTransport simulates Ollama: it makes no real network request.
     return asyncio.run(
         ollama_problem(model, BASE_URL, transport=httpx.MockTransport(handler))
     )
@@ -55,7 +55,7 @@ def test_skips_the_check_for_non_ollama_models():
     assert check("anthropic:claude-sonnet-5-5", must_not_be_called) is None
 
 
-# TestClient solo ejecuta el lifespan si se usa como context manager (with ...).
+# TestClient only runs the lifespan if it is used as a context manager (with ...).
 def test_startup_logs_model_and_ollama_warning(monkeypatch, caplog):
     async def fake_problem():
         return "Ollama is not reachable at test"

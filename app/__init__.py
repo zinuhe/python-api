@@ -1,2 +1,2 @@
-# Archivo vacío: marca la carpeta "app" como paquete de Python,
-# lo que permite importar sus módulos con "from app.xxx import ...".
+# Empty file: marks the "app" folder as a Python package,
+# which allows importing its modules with "from app.xxx import ...".

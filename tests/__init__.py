@@ -1,2 +1,2 @@
 
-# Archivo vacío: marca la carpeta "tests" como paquete, para cuando añadas pruebas.
+# Empty file: marks the "tests" folder as a package, for when you add tests.

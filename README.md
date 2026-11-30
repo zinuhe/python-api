@@ -1,28 +1,28 @@
 # python-api
 About APIs
 
-API sencilla con FastAPI que expone suma y multiplicación, y un endpoint `/ask` con un agente de PydanticAI.
+A simple FastAPI API that exposes sum and multiplication, plus two endpoints with an AI agent that do the same thing with different frameworks: `/ask_agent1` (PydanticAI) and `/ask_agent2` (OpenAI Agents SDK).
 
-## Instalación
+## Installation
 
 ```
 python3 -m venv .venv
 source .venv/bin/activate
 pip install -r requirements.txt
 
-# Para correr los tests (agrega pytest y httpx)
+# To run the tests (adds pytest and httpx)
 pip install -r requirements-dev.txt
 ```
 
-## Ejecución
+## Running
 
-Desde la raíz del proyecto:
+From the project root:
 
 ```
 # Development with reload
 uvicorn app.main:app --reload
 
-# Development with reload (usando el uvicorn del venv directamente, sin activarlo)
+# Development with reload (using the venv's uvicorn directly, without activating it)
 .venv/bin/uvicorn app.main:app --reload
 
 # Development
@@ -31,61 +31,75 @@ python -m app.main
 # Production
 uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers 4
 
-# Gunicorn como gestor de procesos, con workers de Uvicorn
-Es la opción clásica para producción en servidores propios. Gunicorn se encarga de gestionar los procesos (reinicia los que fallan, reparte carga) y Uvicorn atiende las peticiones async.
+# Gunicorn as the process manager, with Uvicorn workers
+It is the classic option for production on your own servers. Gunicorn manages the processes (restarts the ones that fail, spreads the load) and Uvicorn serves the async requests.
 gunicorn app.main:app -k uvicorn.workers.UvicornWorker --workers 4 --bind 0.0.0.0:8000
 
 # Docker
-# docker build crea la imagen siguiendo el Dockerfile, y docker run arranca un contenedor a partir de ella.
-# El -p 8000:8000 conecta el puerto 8000 de tu máquina con el del contenedor, se sigue abriendo en http://127.0.0.1:8000/
-docker build -t mi-proyecto .
-docker run -p 8000:8000 mi-proyecto
+# docker build creates the image following the Dockerfile, and docker run starts a container from it.
+# -p 8000:8000 connects port 8000 of your machine to the container's, it is still opened at http://127.0.0.1:8000/
+docker build -t my-project .
+docker run -p 8000:8000 my-project
 ```
 
-Luego prueba en el navegador:
+Then try it in the browser:
 
 - http://127.0.0.1:8000/ (welcome message)
 - http://127.0.0.1:8000/health (API status)
-- http://127.0.0.1:8000/sum?x=2&y=3 (devuelve 5; usa la calculadora global, sin DI)
-- http://127.0.0.1:8000/multiply?x=4&y=5 (devuelve 20; recibe la calculadora por inyección de dependencias)
-- http://127.0.0.1:8000/ask?question=cuanto es 6 por 7 (agente de PydanticAI; por defecto usa Ollama local, ver abajo)
-- http://127.0.0.1:8000/docs (documentación interactiva)
+- http://127.0.0.1:8000/sum?x=2&y=3 (returns 5; uses the global calculator, no DI)
+- http://127.0.0.1:8000/multiply?x=4&y=5 (returns 20; receives the calculator through dependency injection)
+- http://127.0.0.1:8000/ask_agent1?question=what is 6 times 7 (PydanticAI agent; uses local Ollama by default, see below)
+- http://127.0.0.1:8000/ask_agent2?question=what is 6 times 7 (the same agent with the OpenAI SDK, also with Ollama)
+- http://127.0.0.1:8000/docs (interactive documentation)
 
-## Agente con PydanticAI (`/ask`)
+## Agent with PydanticAI (`/ask_agent1`)
 
-El código está en `app/agent.py`. Un agente recibe una pregunta en lenguaje natural, decide si usar la suma o la multiplicación, llama a `Calculator` como herramienta y devuelve una respuesta tipada (`MathAnswer`: `operation`, `x`, `y`, `result`, `explanation`).
+The code is in `app/agents/pydanticai.py` (the typed output, `MathAnswer` and `UnsupportedOperation`, is in `app/schemas.py` and is the same for all the agents). An agent receives a question in natural language, decides whether to use the sum or the multiplication, calls `Calculator` as a tool and returns a typed answer (`MathAnswer`: `operation`, `x`, `y`, `result`, `explanation`).
 
-- **API key (solo si usas Anthropic):** con Anthropic cada petición consume tokens. Define la key en tu terminal antes de levantar la app, sin escribirla en archivos del repo:
+- **API key (only if you use Anthropic):** with Anthropic every request consumes tokens. Define the key in your terminal before starting the app, without writing it in files of the repo:
 
   ```
   export ANTHROPIC_API_KEY=...
   ```
 
-- **Cambiar de modelo:** el modelo se lee de la variable de entorno `MODEL` (formato `proveedor:modelo`). Si no la defines, usa `ollama:qwen2.5:7b` (Ollama local, `OLLAMA_BASE_URL` por defecto `http://localhost:11434/v1`). Para usar Anthropic: `export ANTHROPIC_API_KEY=...` y `export MODEL=anthropic:claude-sonnet-5-5`.
-- **Modelo local gratis con Ollama (para pruebas):**
+- **Changing the model:** the model is read from the `MODEL` environment variable (format `provider:model`). If you do not define it, it uses `ollama:qwen2.5:7b` (local Ollama, `OLLAMA_BASE_URL` defaults to `http://localhost:11434/v1`). To use Anthropic: `export ANTHROPIC_API_KEY=...` and `export MODEL=anthropic:claude-sonnet-5-5`.
+- **Free local model with Ollama (for testing):**
 
   ```
   brew install ollama
-  ollama serve                  # déjalo corriendo en otra terminal
-  ollama pull qwen2.5:7b        # ~4,7 GB
+  ollama serve                  # leave it running in another terminal
+  ollama pull qwen2.5:7b        # ~4.7 GB
 
   export MODEL=ollama:qwen2.5:7b
   export OLLAMA_BASE_URL=http://localhost:11434/v1
   .venv/bin/uvicorn app.main:app --reload
   ```
 
-  Probados con `/ask`: `qwen2.5:7b` (recomendado, ~2-5 s por pregunta) y `qwen3:8b` (también acierta, pero es mucho más lento porque "piensa" antes de responder). Los modelos de `llama` (`llama3.2:1b`, `llama3.1:8b`) fallaron: no devuelven el formato de `MathAnswer` de forma fiable.
-- **Sin Ollama corriendo (o sin key si usas Anthropic):** la app arranca normal y el resto de endpoints funcionan. Solo `/ask` responde 502 (el agente comprueba el modelo al hacer la petición, no al importar).
-- **Mensajes al arrancar:** entre `Waiting for application startup` y `Application startup complete` la app registra el modelo en uso (`AI model: ...`). Si usas Ollama, comprueba además que responda y que el modelo esté descargado; si no, imprime un `WARNING` con el comando para arreglarlo (`ollama serve` o `ollama pull ...`). Es solo un aviso: la app arranca igual. El código está en el `lifespan` de `app/main.py`.
-- **Códigos de respuesta de `/ask`:**
-  - `200`: operación resuelta (`MathAnswer`).
-  - `422`: la pregunta pide algo no soportado (resta, división, un saludo...), o el modelo respondió pero no logró una salida válida tras los reintentos. Ejemplo: `{"detail": "Operation not supported. Available operations: sum, multiply."}`. Es un error del cliente, no del servidor. Limitación conocida: una pregunta soportada que el modelo no logre resolver también sale como 422.
-  - `502`: el modelo no está disponible (Ollama apagado, sin API key, error HTTP). Mensaje genérico `"The AI model failed or is unavailable."`; el detalle se registra en el log y no se envía al cliente.
-- **Probar:**
+  Tested with `/ask_agent1`: `qwen2.5:7b` (recommended, ~2-5 s per question) and `qwen3:8b` (it also gets it right, but it is much slower because it "thinks" before answering). The `llama` models (`llama3.2:1b`, `llama3.1:8b`) failed: they do not return the `MathAnswer` format reliably.
+- **Without Ollama running (or without a key if you use Anthropic):** the app starts normally and the other endpoints work. Only `/ask_agent1` and `/ask_agent2` respond 502 (the agent checks the model when the request is made, not on import).
+- **Startup messages:** between `Waiting for application startup` and `Application startup complete` the app logs the model in use (`AI model: ...`). If you use Ollama, it also checks that it responds and that the model is pulled; if not, it prints a `WARNING` with the command to fix it (`ollama serve` or `ollama pull ...`). It is only a warning: the app starts anyway. The code is in the `lifespan` of `app/main.py`.
+- **Response codes of `/ask_agent1` and `/ask_agent2`:**
+  - `200`: operation solved (`MathAnswer`).
+  - `422`: the question asks for something unsupported (subtraction, division, a greeting...), or the model responded but did not produce a valid output after the retries. Example: `{"detail": "Operation not supported. Available operations: sum, multiply."}`. It is a client error, not a server one. Known limitation: a supported question that the model fails to solve also comes out as 422.
+  - `502`: the model is not available (Ollama off, no API key, HTTP error). Generic message `"The AI model failed or is unavailable."`; the detail is logged and not sent to the client.
+- **Try it:**
 
   ```
-  curl -s "http://127.0.0.1:8000/ask?question=cuanto%20es%206%20por%207" | jq
+  curl -s "http://127.0.0.1:8000/ask_agent1?question=what%20is%206%20times%207" | jq
   ```
+
+## Same agent with the OpenAI Agents SDK (`/ask_agent2`)
+
+`app/agents/openai_agents.py` does the same as `pydanticai.py` (same tools, same instructions, same classes from `app/schemas.py`) but with the OpenAI SDK, connected to Ollama. It is useful to compare the two frameworks side by side:
+
+```
+curl -s "http://127.0.0.1:8000/ask_agent2?question=what%20is%206%20times%207" | jq
+```
+
+- The response codes are the same as in `/ask_agent1` (`main.py` translates them with the shared `run_agent` function; each framework raises different exceptions and each endpoint says which ones are its own).
+- It can also be tried on its own, without the API: `.venv/bin/python -m app.agents.openai_agents "what is 6 times 7"`.
+- The model is changed with `OPENAI_AGENTS_MODEL` (default `qwen2.5:7b`; `/ask_agent1` uses `MODEL`). The SDK's traces are disabled so an `OPENAI_API_KEY` is not needed.
+- With `qwen2.5:7b`, in manual tests (few runs), the PydanticAI agent correctly rejected subtraction and division, while the OpenAI SDK one solved them its own way with a sum or a multiplication.
 
 ## Tests
 
@@ -93,22 +107,24 @@ El código está en `app/agent.py`. Un agente recibe una pregunta en lenguaje na
 .venv/bin/python -m pytest -v
 ```
 
-- `tests/test_multiply_di.py`: prueba `/multiply` y reemplaza la calculadora con `app.dependency_overrides`.
-- `tests/test_ask_agent.py`: prueba `/ask` **sin API key y sin llamar al modelo real**, usando `TestModel` y `FunctionModel` de PydanticAI (modelos falsos). `models.ALLOW_MODEL_REQUESTS = False` hace que el test falle si algo intentara llamar a un modelo real.
+- `tests/test_multiply_di.py`: tests `/multiply` and replaces the calculator with `app.dependency_overrides`.
+- `tests/test_ask_agent2.py`: tests `/ask_agent2` without network or Ollama, by replacing `Runner.run` (the OpenAI SDK has no fake model like `TestModel`). It also checks that the agent registers the tools and uses the shared classes.
+- `tests/test_ask_agent1.py`: tests `/ask_agent1` **without an API key and without calling the real model**, using PydanticAI's `TestModel` and `FunctionModel` (fake models). `models.ALLOW_MODEL_REQUESTS = False` makes the test fail if anything tried to call a real model.
+- `tests/test_startup.py`: tests the startup check (model in use and Ollama warnings), simulating Ollama.
 
-## Probar los endpoints desde la terminal
+## Trying the endpoints from the terminal
 
-Con la API corriendo en `127.0.0.1:8000`. Las comillas en las URLs con `&` son necesarias, porque si no zsh interpreta el `&` como "ejecutar en segundo plano".
+With the API running at `127.0.0.1:8000`. The quotes around URLs containing `&` are necessary, because otherwise zsh interprets the `&` as "run in the background".
 
 ### curl + jq
 
-`curl` viene instalado en macOS. `jq` da formato (indentación y colores) al JSON.
+`curl` comes installed on macOS. `jq` formats the JSON (indentation and colors).
 
 ```
-# Instalar jq
+# Install jq
 brew install jq
 
-# Probar (-s quita la barra de progreso de curl)
+# Try it (-s removes curl's progress bar)
 curl -s http://127.0.0.1:8000/ | jq
 curl -s http://127.0.0.1:8000/health | jq
 curl -s "http://127.0.0.1:8000/sum?x=2&y=3" | jq
@@ -116,7 +132,7 @@ curl -s "http://127.0.0.1:8000/sum?x=2&y=3" | jq
 
 ### curl + python -m json.tool
 
-No necesita instalar nada, solo Python. El formato es el mismo, pero sin colores.
+It needs nothing installed, only Python. The format is the same, but without colors.
 
 ```
 curl -s http://127.0.0.1:8000/ | python3 -m json.tool
@@ -124,36 +140,36 @@ curl -s http://127.0.0.1:8000/health | python3 -m json.tool
 curl -s "http://127.0.0.1:8000/sum?x=2&y=3" | python3 -m json.tool
 ```
 
-Para ver el código de estado y las cabeceras (por ejemplo, el 422 cuando x no es un número), usa `curl -i` sin el pipe:
+To see the status code and the headers (for example, the 422 when x is not a number), use `curl -i` without the pipe:
 
 ```
 curl -i "http://127.0.0.1:8000/sum?x=abc&y=3"
 ```
 
 ---
-## Workers en Uvicorn
+## Workers in Uvicorn
 
-Un worker es un proceso independiente que ejecuta una copia de tu aplicación y atiende peticiones. Si configuras --workers 4, Uvicorn lanza cuatro procesos, cada uno con su propia copia de app, y reparte las peticiones entre ellos.
+A worker is an independent process that runs a copy of your application and serves requests. If you configure --workers 4, Uvicorn launches four processes, each with its own copy of the app, and spreads the requests among them.
 
-¿Por qué sirve? Python ejecuta un solo hilo de código a la vez por proceso (por el GIL), así que con un único proceso solo usas un núcleo de la CPU. Con varios workers puedes aprovechar varios núcleos. Además, si un proceso se bloquea o falla, los demás siguen atendiendo.
+Why is it useful? Python runs only one thread of code at a time per process (because of the GIL), so with a single process you only use one CPU core. With several workers you can take advantage of several cores. Also, if one process hangs or fails, the others keep serving.
 
-Ojo con dos cosas:
-- Cada worker tiene su propia memoria. Si guardas datos en una variable global (un contador, una caché en memoria), cada proceso tendrá su copia y los valores no se comparten. Para eso se usan bases de datos o Redis.
-- Con async, un solo worker ya atiende muchas peticiones concurrentes mientras espera I/O (base de datos, llamadas a un LLM). Los workers multiplican la capacidad sobre todo para tareas con mucho cálculo en CPU.
+Watch out for two things:
+- Each worker has its own memory. If you store data in a global variable (a counter, an in-memory cache), each process will have its own copy and the values are not shared. Databases or Redis are used for that.
+- With async, a single worker already serves many concurrent requests while waiting for I/O (database, calls to an LLM). Workers multiply capacity mostly for tasks with a lot of CPU computation.
 
 
 ## Gunicorn
 
-Gunicorn es un servidor WSGI/ASGI de Python que funciona como gestor de procesos. No atiende las peticiones HTTP por sí mismo en este caso; lo que hace es:
+Gunicorn is a Python WSGI/ASGI server that works as a process manager. In this case it does not serve the HTTP requests by itself; what it does is:
 
-Lanzar y mantener vivo un número fijo de workers.
-Reiniciar automáticamente los que fallan.
-Gestionar reinicios sin tiempo de caída (graceful reload).
+Launch and keep alive a fixed number of workers.
+Automatically restart the ones that fail.
+Handle restarts with no downtime (graceful reload).
 
-Por eso se combina con los workers de Uvicorn: Gunicorn gestiona los procesos y cada uno de esos procesos es un UvicornWorker que sí habla HTTP y ejecuta la app async.
+That is why it is combined with Uvicorn workers: Gunicorn manages the processes and each of those processes is a UvicornWorker that does speak HTTP and runs the async app.
 
-## ¿Cuál usar?
-Uvicorn solo con --workers: suficiente para muchos casos, sobre todo si la plataforma (Docker, Kubernetes, Cloud Run) ya reinicia contenedores que fallan y escala réplicas por ti.
-Gunicorn + UvicornWorker: útil en servidores propios o VMs donde quieres un gestor de procesos robusto por encima de Uvicorn.
+## Which one to use?
+Uvicorn alone with --workers: enough for many cases, especially if the platform (Docker, Kubernetes, Cloud Run) already restarts containers that fail and scales replicas for you.
+Gunicorn + UvicornWorker: useful on your own servers or VMs where you want a robust process manager on top of Uvicorn.
 
-En contenedores, lo habitual hoy es una instancia de Uvicorn por contenedor y escalar con más contenedores, en lugar de muchos workers dentro de uno.
+In containers, the usual approach today is one Uvicorn instance per container and scaling with more containers, instead of many workers inside one.

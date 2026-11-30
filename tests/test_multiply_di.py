@@ -5,7 +5,7 @@ from app.main import app, get_calculator
 client = TestClient(app)
 
 
-# Test normal: usa la calculadora real que entrega get_calculator().
+# Normal test: uses the real calculator that get_calculator() provides.
 def test_multiply_with_real_calculator():
     response = client.get("/multiply", params={"x": 4, "y": 5})
 
@@ -13,9 +13,9 @@ def test_multiply_with_real_calculator():
     assert response.json() == {"x": 4, "y": 5, "result": 20}
 
 
-# Test con DI: reemplazamos la dependencia por una calculadora falsa.
-# El resultado 999 no puede venir de una multiplicación real, así que si aparece,
-# demuestra que el handler usó la dependencia inyectada y no una creada por él mismo.
+# DI test: we replace the dependency with a fake calculator.
+# The result 999 cannot come from a real multiplication, so if it shows up,
+# it proves the handler used the injected dependency and not one it created itself.
 def test_multiply_with_fake_calculator():
     class FakeCalculator:
         def multiply(self, x: int, y: int) -> int:
@@ -25,14 +25,14 @@ def test_multiply_with_fake_calculator():
     try:
         response = client.get("/multiply", params={"x": 4, "y": 5})
     finally:
-        # Siempre limpiamos el override para no afectar a otros tests.
+        # We always clear the override so it does not affect other tests.
         app.dependency_overrides.clear()
 
     assert response.status_code == 200
     assert response.json() == {"x": 4, "y": 5, "result": 999}
 
 
-# FastAPI valida los tipos antes de llegar al handler: x no es un entero.
+# FastAPI validates the types before reaching the handler: x is not an integer.
 def test_multiply_rejects_non_integer():
     response = client.get("/multiply", params={"x": "abc", "y": 5})
 
