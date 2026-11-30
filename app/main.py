@@ -2,6 +2,8 @@ import logging
 from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager
 
+import httpx
+import ollama
 import openai
 import uvicorn
 from agents.exceptions import (
@@ -13,6 +15,9 @@ from agents.exceptions import (
 )
 from agents.exceptions import UserError as AgentsUserError
 from fastapi import Depends, FastAPI, HTTPException
+from langchain.agents.structured_output import StructuredOutputError
+from langchain_core.exceptions import LangChainException
+from langgraph.errors import GraphRecursionError
 from pydantic_ai.exceptions import (
     AgentRunError,
     ContentFilterError,
@@ -25,10 +30,11 @@ from pydantic_ai.exceptions import (
 # Since we are inside the "app" package, the import uses the full path from the project root.
 from app.calculator import Calculator
 
-# Both agents live in app/agents/: pydanticai.py (PydanticAI) and openai_agents.py (OpenAI Agents
-# SDK). Each one exposes ask(question). We use them in /ask_agent1 and /ask_agent2.
-# The output (MathAnswer, UnsupportedOperation) is in app/schemas.py, shared by both.
-from app.agents import openai_agents, pydanticai
+# The agents live in app/agents/: pydanticai.py (PydanticAI), openai_agents.py (OpenAI Agents SDK)
+# and langchain_agent.py (LangChain). Each one exposes ask(question). We use them in /ask_agent1,
+# /ask_agent2 and /ask_agent3.
+# The output (MathAnswer, UnsupportedOperation) is in app/schemas.py, shared by all of them.
+from app.agents import langchain_agent, openai_agents, pydanticai
 from app.agents.pydanticai import MODEL, ollama_problem
 from app.schemas import MathAnswer, UnsupportedOperation
 
@@ -66,7 +72,7 @@ ASK_RESPONSES = {
 }
 
 
-# Logic shared by /ask_agent1 and /ask_agent2: runs the agent and translates its errors to HTTP codes.
+# Logic shared by the /ask_agent* endpoints: runs the agent and translates its errors to HTTP codes.
 # Each framework raises different exceptions, so each endpoint says which ones are its own:
 #   unavailable:    the model does not respond or is misconfigured -> 502 (server error).
 #   invalid_output: the model responded but never produced a valid output -> 422. With questions
@@ -149,9 +155,10 @@ async def multiplicacion(x: int, y: int, calc: Calculator = Depends(get_calculat
 # The agent decides which tool (sum or multiplication) to use and returns a MathAnswer.
 # Annotating the return type as MathAnswer makes FastAPI document and validate the response.
 #
-# Both endpoints do the same thing with different frameworks, so they can be compared:
+# The endpoints do the same thing with different frameworks, so they can be compared:
 #   /ask_agent1: PydanticAI (app/agents/pydanticai.py)
 #   /ask_agent2: OpenAI Agents SDK (app/agents/openai_agents.py), also with Ollama
+#   /ask_agent3: LangChain (app/agents/langchain_agent.py), also with Ollama
 #
 # Response codes (see run_agent):
 #   200: operation solved (MathAnswer).
@@ -182,6 +189,23 @@ async def ask_agent2(question: str) -> MathAnswer:
         # Invalid output, too many turns without reaching an answer, or the model refused.
         invalid_output=(ModelBehaviorError, MaxTurnsExceeded, ModelRefusalError),
         failed=(AgentsException,),
+    )
+
+
+@app.get("/ask_agent3", responses=ASK_RESPONSES)
+async def ask_agent3(question: str) -> MathAnswer:
+    return await run_agent(
+        langchain_agent.ask,
+        question,
+        # Ollama not reachable (httpx errors) or an HTTP error from it, such as a model not pulled.
+        unavailable=(httpx.HTTPError, ollama.ResponseError),
+        # The model never delivered a valid structured output, or the agent loop went on too long.
+        invalid_output=(
+            langchain_agent.NoStructuredOutput,
+            StructuredOutputError,
+            GraphRecursionError,
+        ),
+        failed=(LangChainException,),
     )
 
 # The if __name__ == "__main__" block only runs when you launch this file

@@ -3,3 +3,5 @@ uvicorn
 httpx
 pydantic-ai-slim[anthropic,openai]
 openai-agents
+langchain
+langchain-ollama
