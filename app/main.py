@@ -40,8 +40,9 @@ async def lifespan(app: FastAPI):
         # Solo un aviso: la app arranca igual y el resto de endpoints funcionan.
         startup_logger.warning(problem)
     yield
-    # Lo que se escriba después del yield corre al apagar. Uvicorn ya imprime "Shutting down",
-    # así que aquí no añadimos mensaje; sirve para cerrar conexiones, por ejemplo.
+    # Lo que se escriba después del yield corre al apagar (también sirve para cerrar conexiones).
+    # El "Shutting down" de Uvicorn no se puede editar desde la app, así que este es un mensaje propio.
+    startup_logger.info("👋 Bye!")
 
 
 # Instancia de la aplicación FastAPI: aquí se definen las rutas y la lógica.
